@@ -1,0 +1,92 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>弯举动作回放诊断</title>
+<style>
+body{margin:auto;max-width:1040px;padding:4vw;background:#eef2ee;color:#18261f;font:15px/1.65 system-ui}
+h1{font-size:clamp(24px,4vw,38px);margin:6px 0 18px}
+small{color:#416443;font-weight:700;letter-spacing:1px}
+button,select{font:inherit;padding:8px 12px;border:none;border-radius:10px;background:white;color:inherit;cursor:pointer;max-width:100%}
+nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+article{padding:clamp(12px,3vw,26px);border-radius:20px;background:#14261e;color:white}
+canvas{width:100%;height:350px;display:block;touch-action:pan-y;cursor:crosshair}
+output{display:block;font-variant-numeric:tabular-nums;color:#cdff8b}
+#events{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+button[aria-pressed=true]{background:#22392b;color:white}
+#source{overflow-wrap:anywhere;font-size:13px;color:#557163}
+</style>
+<small>KUOPIO　/　光学动捕 · 开发诊断</small>
+<h1>弯举在哪一步中断？</h1>
+<nav><select id="trial" aria-label="采集片段"></select>
+<select id="side" aria-label="观察侧"><option value="left">左臂</option><option value="right">右臂</option></select>
+<select id="method" aria-label="计次规则"><option value="base">当前规则 160°</option><option value="adaptive">个人校准试验</option><option value="fixed150">固定 150°</option><option value="fixed140">固定 140°</option></select></nav>
+<article><b id="summary"></b><canvas id="plot" aria-label="肘角和腕部高度随时间变化，虚线为起始角门槛"></canvas><output id="readout"></output></article>
+<p>点击编号放大对应腕部起落。圆点表示附近有计次转折，空心圈表示未匹配。两类标记都需要人工复核。</p>
+<div id="events"></div><p id="detail"></p><p id="source"></p>
+<p>腕高取腕部相对同侧肩部的垂直位置。断线表示缺失或采样中断。仅用于本地排查，不能据此判定动作是否合格。</p>
+<script>
+const [trials,traces]=/*DATA*/
+const el=id=>document.getElementById(id)
+const trial=el('trial'),side=el('side'),method=el('method'),canvas=el('plot')
+trials.forEach((t,i)=>trial.add(new Option('参与者 '+t.participant+' · '+t.entry.split('/').pop().split('_')[0],i)))
+trial.value='1'
+let selected=-1, cursor=null
+function draw(){
+ const idx=+trial.value, t=trials[idx], v=t.views[side.value], rows=traces[idx][side.value]
+ const rule=method.value==='base'?v:v[method.value], turns=rule.turns??v.reps.map(r=>r.bottom)
+ const event=v.events[selected], matched=i=>rule.pairs.find(pair=>pair.event===i)
+ const lo=event?Math.max(0,event.begin-1000):0,hi=event?Math.min(rows.at(-1)[0],event.end+1000):rows.at(-1)[0]
+ const w=canvas.clientWidth,h=350,d=devicePixelRatio
+ canvas.width=w*d;canvas.height=h*d
+ const c=canvas.getContext('2d');c.scale(d,d)
+ const X=t=>8+(w-16)*(t-lo)/(hi-lo),Y=a=>171-a*.72
+ function line(x,y,u,v,color){c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke()}
+ function label(str,x,y,color='#dae8db'){c.fillStyle=color;c.font='13px system-ui';c.fillText(str,x,y)}
+ const green='#b6f464',blue='#78d5fe',orange='#ffbf77'
+ const threshold=({base:160,adaptive:v.fit?.startMin??160,fixed150:150,fixed140:140})[method.value]
+ const cut=method.value==='adaptive'&&v.fit?Math.max(lo,Math.min(hi,v.fit.ms)):lo
+ el('summary').textContent='腕部起落 '+v.events.length+'　计次 '+rule.count+'　转折匹配 '+rule.pairs.length
+ label('肘角 · 起始门槛 '+(cut>lo?'160° → ':'')+threshold+'°',8,22,green)
+ label('腕高 · 相对肩部',8,202,blue)
+ c.setLineDash([4,4])
+ line(X(lo),Y(160),X(cut),Y(160),'#8a9784')
+ line(X(cut),Y(threshold),X(hi),Y(threshold),'#8a9784')
+ c.setLineDash([])
+ for(const ms of turns)if(ms>=lo&&ms<=hi)line(X(ms),34,X(ms),176,'#ffbf7799')
+ for(const {peak} of v.events)if(peak>=lo&&peak<=hi)line(X(peak),211,X(peak),319,'#ffffff45')
+ for(const [key,y,color] of [[1,Y,green],[2,n=>219+n*.135,blue]]){
+  c.beginPath();c.strokeStyle=color;c.lineWidth=1.6
+  let last=-Infinity
+  for(const row of rows){
+   const ms=row[0]
+   if(ms<lo||ms>hi||row[key]==null){last=-Infinity;continue}
+   c[ms-last>100?'moveTo':'lineTo'](X(ms),y(row[key]))
+   last=ms
+  }
+  c.stroke()
+ }
+ label((lo/1000).toFixed(1)+' s',8,343);label((hi/1000).toFixed(1)+' s',w-54,343)
+ const target=cursor??event?.peak??v.events[0]?.peak??lo
+ const row=rows.reduce((a,b)=>Math.abs(b[0]-target)<Math.abs(a[0]-target)?b:a)
+ line(X(row[0]),30,X(row[0]),320,orange)
+ el('readout').textContent=(row[0]/1000).toFixed(2)+' s　肘角 '+(row[1]??'—')+'°　腕高 '+(row[2]==null?'—':-row[2])+' mm'
+ canvas.onpointermove=canvas.onpointerdown=e=>{cursor=lo+Math.max(0,Math.min(1,(e.offsetX-8)/(w-16)))*(hi-lo);draw()}
+ el('source').textContent=t.entry+' · '+side.options[side.selectedIndex].text+' · SHA-256 '+t.sha256
+ el('detail').textContent=event?'腕部最高点 '+event.peak+' ms　'+(matched(selected)?'肘角转折相差 '+matched(selected).delay+' ms':'前后 500 ms 内无配对转折'):'橙色竖线标出计次转折，灰线标出腕部最高点。'
+}
+function controls(){
+ const v=trials[+trial.value].views[side.value],rule=method.value==='base'?v:v[method.value]
+ el('events').replaceChildren()
+ for(let i=-1;i<v.events.length;i++){
+  const b=document.createElement('button')
+  b.textContent=i<0?'整段':(rule.pairs.some(p=>p.event===i)?'● ':'○ ')+(i+1)
+  b.setAttribute('aria-pressed',i===selected)
+  b.onclick=()=>{selected=i;cursor=null;controls()}
+  el('events').append(b)
+ }
+ draw()
+}
+trial.onchange=side.onchange=()=>{selected=-1;cursor=null;controls()}
+method.onchange=controls
+window.onresize=draw
+controls()
+</script></html>

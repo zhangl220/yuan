@@ -1,0 +1,28 @@
+[
+  {
+    "id": "MEAL686037",
+    "items": [
+      {
+        "calories": 610,
+        "carbs": 58,
+        "fat": 20,
+        "id": "m06",
+        "name": "三文鱼藜麦恢复餐",
+        "partner": "musclebox",
+        "price": 32.8,
+        "protein": 40,
+        "reason": "面向高客单会员，适合做平台联名套餐。",
+        "tag": "高端恢复",
+        "qty": 1
+      }
+    ],
+    "total": 37.8,
+    "address": "学校东门 / 宿舍楼下",
+    "phone": "",
+    "note": "少油少盐，训练后 30 分钟内送达",
+    "pay_method": "到店/到手支付",
+    "status": "待商家确认收款",
+    "delivery_time": "预计 25-35 分钟送达",
+    "created_at": "2026-05-19T12:44:46.037680+00:00"
+  }
+]
